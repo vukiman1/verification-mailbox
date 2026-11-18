@@ -23,6 +23,7 @@ export interface WebhookPayload {
   readonly recipient: string;
   readonly sender: string;
   readonly subject: string;
+  readonly attachmentCount: number;
 }
 
 class WebhookDeliveryError extends Error {
@@ -57,7 +58,12 @@ export async function parseEmailMessage(message: EmailMessageInput): Promise<Web
     subject: parsed.subject ?? "",
     plainBody: parsed.text?.trim() || htmlToText(parsed.html ?? ""),
     htmlBody: addInlineImages(htmlBody, parsed.attachments),
+    attachmentCount: countStandaloneAttachments(parsed.attachments),
   };
+}
+
+function countStandaloneAttachments(attachments: readonly Attachment[]): number {
+  return attachments.filter((attachment: Attachment): boolean => !attachment.related).length;
 }
 
 function addInlineImages(html: string, attachments: readonly Attachment[]): string {

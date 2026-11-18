@@ -37,6 +37,7 @@ describe("parseEmailMessage", () => {
       subject: "Verify your account",
       plainBody: "Your verification code is 847291.",
       htmlBody: "",
+      attachmentCount: 0,
     });
   });
 });
@@ -50,6 +51,7 @@ describe("createWebhookRequest", () => {
       subject: "Verify your account",
       plainBody: "Your verification code is 847291.",
       htmlBody: "",
+      attachmentCount: 0,
     };
     const now = new Date("2026-11-18T12:00:00.000Z");
 

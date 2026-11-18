@@ -26,12 +26,13 @@ type CloudflareInboundStore interface {
 }
 
 type CloudflarePayload struct {
-	MessageID string `json:"messageId"`
-	Recipient string `json:"recipient"`
-	Sender    string `json:"sender"`
-	Subject   string `json:"subject"`
-	PlainBody string `json:"plainBody"`
-	HTMLBody  string `json:"htmlBody"`
+	MessageID       string `json:"messageId"`
+	Recipient       string `json:"recipient"`
+	Sender          string `json:"sender"`
+	Subject         string `json:"subject"`
+	PlainBody       string `json:"plainBody"`
+	HTMLBody        string `json:"htmlBody"`
+	AttachmentCount int    `json:"attachmentCount"`
 }
 
 type CloudflareHandler struct {
@@ -115,6 +116,7 @@ func (h *CloudflareHandler) ServeHTTP(response http.ResponseWriter, request *htt
 		HTMLBody:         strings.TrimSpace(payload.HTMLBody),
 		VerificationCode: verification.Code,
 		VerificationURL:  verification.URL,
+		AttachmentCount:  max(payload.AttachmentCount, 0),
 		ReceivedAt:       h.now().UTC(),
 	}
 	if _, err := h.store.SaveMessageIfNew(request.Context(), inboundMessage, h.messageTTL); err != nil {

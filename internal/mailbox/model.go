@@ -18,5 +18,6 @@ type Message struct {
 	HTMLBody         string    `json:"htmlBody"`
 	VerificationCode string    `json:"verificationCode"`
 	VerificationURL  string    `json:"verificationUrl"`
+	AttachmentCount  int       `json:"attachmentCount"`
 	ReceivedAt       time.Time `json:"receivedAt"`
 }
