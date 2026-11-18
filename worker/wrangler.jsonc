@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "verification-mailbox-email",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": false,
+  "preview_urls": false,
+  "addresses": ["*@kimandev.site"],
+  "vars": {
+    "WEBHOOK_URL": "https://mail-api.kimandev.site/webhooks/cloudflare/inbound"
+  }
+}

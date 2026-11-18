@@ -1,0 +1,7 @@
+.env
+.claude/
+coverage.out
+server
+dashboard-preview.png
+worker/node_modules/
+worker/.wrangler/
