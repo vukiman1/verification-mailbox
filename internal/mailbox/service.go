@@ -14,6 +14,7 @@ const (
 	defaultAliasLabel = "alias"
 	aliasTokenBytes   = 8
 	maxBatchSize      = 500
+	maxMessagePage    = 100
 )
 
 var aliasLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
@@ -24,6 +25,8 @@ type AliasStore interface {
 	DeleteAlias(ctx context.Context, address string) error
 	LatestMessage(ctx context.Context, address string) (Message, bool, error)
 	ListMessages(ctx context.Context, address string, limit int) ([]Message, error)
+	ListMessagePage(ctx context.Context, query MessageQuery) (MessagePage, error)
+	GetMessage(ctx context.Context, address string, messageID string) (Message, bool, error)
 }
 
 type Service struct {
@@ -140,13 +143,51 @@ func (s *Service) ListMessages(ctx context.Context, address string, limit int) (
 	return s.store.ListMessages(ctx, strings.ToLower(address), limit)
 }
 
+func (s *Service) ListMessagePage(ctx context.Context, query MessageQuery) (MessagePage, error) {
+	if query.AliasAddress != "" {
+		if err := s.validateAddress(query.AliasAddress); err != nil {
+			return MessagePage{}, err
+		}
+		query.AliasAddress = normalizeAddress(query.AliasAddress)
+	}
+	if query.Offset < 0 {
+		return MessagePage{}, &ValidationError{Field: "offset", Message: "must be zero or greater"}
+	}
+	if query.Limit < 1 || query.Limit > maxMessagePage {
+		return MessagePage{}, &ValidationError{Field: "limit", Message: "must be between 1 and 100"}
+	}
+	query.Search = strings.TrimSpace(query.Search)
+
+	return s.store.ListMessagePage(ctx, query)
+}
+
+func (s *Service) GetMessage(ctx context.Context, address string, messageID string) (Message, bool, error) {
+	if err := s.validateAddress(address); err != nil {
+		return Message{}, false, err
+	}
+	trimmedID := strings.TrimSpace(messageID)
+	if trimmedID == "" {
+		return Message{}, false, &ValidationError{Field: "message ID", Message: "must not be empty"}
+	}
+
+	return s.store.GetMessage(ctx, normalizeAddress(address), trimmedID)
+}
+
+func (s *Service) Domain() string {
+	return s.domain
+}
+
 func (s *Service) validateAddress(address string) error {
-	parts := strings.Split(strings.ToLower(strings.TrimSpace(address)), "@")
+	parts := strings.Split(normalizeAddress(address), "@")
 	if len(parts) != 2 || parts[0] == "" || parts[1] != s.domain {
 		return &ValidationError{Field: "address", Message: "must belong to the configured domain"}
 	}
 
 	return nil
+}
+
+func normalizeAddress(address string) string {
+	return strings.ToLower(strings.TrimSpace(address))
 }
 
 func randomToken() (string, error) {

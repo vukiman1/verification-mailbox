@@ -22,9 +22,13 @@ const (
 	webhookTokenKeyPrefix = "webhook-token:"
 	testEmailKeyPrefix    = "test-email:"
 	messageListPrefix     = "messages:"
+	recentMessagesKey     = "message-index:recent"
 )
 
-const maxMessagesPerAlias = 50
+const (
+	maxMessagesPerAlias = 50
+	maxRecentMessages   = 1000
+)
 
 var saveMessageScript = redis.NewScript(`
 if redis.call("EXISTS", KEYS[1]) == 0 then
@@ -39,14 +43,31 @@ redis.call("SET", KEYS[3], ARGV[2], "PX", ttl)
 redis.call("SET", ARGV[4], ARGV[2], "PX", ttl)
 redis.call("ZADD", KEYS[4], ARGV[3], ARGV[4])
 redis.call("PEXPIRE", KEYS[4], ttl)
+redis.call("ZADD", KEYS[5], ARGV[3], ARGV[4])
 local overflow = redis.call("ZCARD", KEYS[4]) - tonumber(ARGV[5])
 if overflow > 0 then
   local oldest = redis.call("ZRANGE", KEYS[4], 0, overflow - 1)
   for _, message_key in ipairs(oldest) do
     redis.call("DEL", message_key)
+    redis.call("ZREM", KEYS[5], message_key)
   end
   redis.call("ZREMRANGEBYRANK", KEYS[4], 0, overflow - 1)
 end
+redis.call("ZREMRANGEBYSCORE", KEYS[5], "-inf", tonumber(ARGV[3]) - tonumber(ARGV[1]))
+local recent_overflow = redis.call("ZCARD", KEYS[5]) - tonumber(ARGV[6])
+if recent_overflow > 0 then
+  redis.call("ZREMRANGEBYRANK", KEYS[5], 0, recent_overflow - 1)
+end
+return 1
+`)
+
+var deleteAliasScript = redis.NewScript(`
+local message_keys = redis.call("ZRANGE", KEYS[3], 0, -1)
+for _, message_key in ipairs(message_keys) do
+  redis.call("DEL", message_key)
+  redis.call("ZREM", KEYS[4], message_key)
+end
+redis.call("DEL", KEYS[1], KEYS[2], KEYS[3])
 return 1
 `)
 
@@ -142,12 +163,14 @@ func (s *Store) SaveMessageIfNew(ctx context.Context, message mailbox.Message, t
 			messageIDKey(message.ID),
 			messageKey(message.AliasAddress),
 			messageListKey(message.AliasAddress),
+			recentMessagesKey,
 		},
 		strconv.FormatInt(ttl.Milliseconds(), 10),
 		payload,
 		strconv.FormatInt(message.ReceivedAt.UnixMilli(), 10),
 		messageArchiveKey(message.AliasAddress, message.ID),
 		strconv.Itoa(maxMessagesPerAlias),
+		strconv.Itoa(maxRecentMessages),
 	).Int()
 	if err != nil {
 		return false, fmt.Errorf("store message %q: %w", message.ID, err)
@@ -214,7 +237,8 @@ func (s *Store) ConsumeWebhookToken(ctx context.Context, token string, ttl time.
 }
 
 func (s *Store) DeleteAlias(ctx context.Context, address string) error {
-	if err := s.client.Del(ctx, aliasKey(address), messageKey(address), messageListKey(address)).Err(); err != nil {
+	keys := []string{aliasKey(address), messageKey(address), messageListKey(address), recentMessagesKey}
+	if err := deleteAliasScript.Run(ctx, s.client, keys).Err(); err != nil {
 		return fmt.Errorf("delete alias %q: %w", address, err)
 	}
 

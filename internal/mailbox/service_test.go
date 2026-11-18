@@ -126,3 +126,11 @@ func (s *recordingStore) LatestMessage(context.Context, string) (Message, bool, 
 func (s *recordingStore) ListMessages(context.Context, string, int) ([]Message, error) {
 	return []Message{}, nil
 }
+
+func (s *recordingStore) ListMessagePage(context.Context, MessageQuery) (MessagePage, error) {
+	return MessagePage{}, nil
+}
+
+func (s *recordingStore) GetMessage(context.Context, string, string) (Message, bool, error) {
+	return Message{}, false, nil
+}

@@ -21,3 +21,16 @@ type Message struct {
 	AttachmentCount  int       `json:"attachmentCount"`
 	ReceivedAt       time.Time `json:"receivedAt"`
 }
+
+type MessageQuery struct {
+	AliasAddress  string
+	ReceivedAfter time.Time
+	Search        string
+	Offset        int
+	Limit         int
+}
+
+type MessagePage struct {
+	Messages []Message
+	Total    int
+}
