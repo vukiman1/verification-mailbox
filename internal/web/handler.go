@@ -22,6 +22,9 @@ type MailboxService interface {
 	DeleteAlias(ctx context.Context, address string) error
 	LatestMessage(ctx context.Context, address string) (mailbox.Message, bool, error)
 	ListMessages(ctx context.Context, address string, limit int) ([]mailbox.Message, error)
+	ListMessagePage(ctx context.Context, query mailbox.MessageQuery) (mailbox.MessagePage, error)
+	GetMessage(ctx context.Context, address string, messageID string) (mailbox.Message, bool, error)
+	Domain() string
 }
 
 type EmailHealthChecker interface {

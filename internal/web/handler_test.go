@@ -529,3 +529,15 @@ func (s *failingMailboxService) LatestMessage(context.Context, string) (mailbox.
 func (s *failingMailboxService) ListMessages(context.Context, string, int) ([]mailbox.Message, error) {
 	return nil, errors.New("redis-password")
 }
+
+func (s *failingMailboxService) ListMessagePage(context.Context, mailbox.MessageQuery) (mailbox.MessagePage, error) {
+	return mailbox.MessagePage{}, errors.New("redis-password")
+}
+
+func (s *failingMailboxService) GetMessage(context.Context, string, string) (mailbox.Message, bool, error) {
+	return mailbox.Message{}, false, errors.New("redis-password")
+}
+
+func (s *failingMailboxService) Domain() string {
+	return "verify.example.com"
+}
