@@ -1,6 +1,6 @@
 module verification-mailbox
 
-go 1.24.0
+go 1.27.5
 
 require (
 	github.com/alicebob/miniredis/v2 v2.35.0
