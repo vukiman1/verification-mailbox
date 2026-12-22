@@ -35,7 +35,7 @@ if redis.call("EXISTS", KEYS[1]) == 0 then
   return 0
 end
 if redis.call("EXISTS", KEYS[2]) == 1 then
-  return 0
+  return 2
 end
 local ttl = math.min(redis.call("PTTL", KEYS[1]), tonumber(ARGV[1]))
 redis.call("SET", KEYS[2], "1", "PX", ttl)
@@ -149,10 +149,10 @@ func (s *Store) ListAliases(ctx context.Context) ([]mailbox.Alias, error) {
 	return aliases, nil
 }
 
-func (s *Store) SaveMessageIfNew(ctx context.Context, message mailbox.Message, ttl time.Duration) (bool, error) {
+func (s *Store) SaveMessageIfNew(ctx context.Context, message mailbox.Message, ttl time.Duration) (mailbox.SaveOutcome, error) {
 	payload, err := json.Marshal(message)
 	if err != nil {
-		return false, fmt.Errorf("marshal message %q: %w", message.ID, err)
+		return mailbox.SaveOutcomeAliasMissing, fmt.Errorf("marshal message %q: %w", message.ID, err)
 	}
 
 	result, err := saveMessageScript.Run(
@@ -173,10 +173,10 @@ func (s *Store) SaveMessageIfNew(ctx context.Context, message mailbox.Message, t
 		strconv.Itoa(maxRecentMessages),
 	).Int()
 	if err != nil {
-		return false, fmt.Errorf("store message %q: %w", message.ID, err)
+		return mailbox.SaveOutcomeAliasMissing, fmt.Errorf("store message %q: %w", message.ID, err)
 	}
 
-	return result == 1, nil
+	return mailbox.SaveOutcome(result), nil
 }
 
 func (s *Store) ListMessages(ctx context.Context, address string, limit int) ([]mailbox.Message, error) {

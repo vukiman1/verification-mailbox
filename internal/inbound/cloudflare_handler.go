@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -22,7 +23,7 @@ const maxCloudflareWebhookBodyBytes = 4 << 20
 
 type CloudflareInboundStore interface {
 	ConsumeWebhookToken(ctx context.Context, token string, ttl time.Duration) (bool, error)
-	SaveMessageIfNew(ctx context.Context, message mailbox.Message, ttl time.Duration) (bool, error)
+	SaveMessageIfNew(ctx context.Context, message mailbox.Message, ttl time.Duration) (mailbox.SaveOutcome, error)
 }
 
 type CloudflarePayload struct {
@@ -42,6 +43,7 @@ type CloudflareHandler struct {
 	messageTTL time.Duration
 	store      CloudflareInboundStore
 	now        func() time.Time
+	logger     *slog.Logger
 }
 
 func NewCloudflareHandler(
@@ -58,6 +60,7 @@ func NewCloudflareHandler(
 		messageTTL: messageTTL,
 		store:      store,
 		now:        time.Now,
+		logger:     slog.Default(),
 	}
 }
 
@@ -119,12 +122,20 @@ func (h *CloudflareHandler) ServeHTTP(response http.ResponseWriter, request *htt
 		AttachmentCount:  max(payload.AttachmentCount, 0),
 		ReceivedAt:       h.now().UTC(),
 	}
-	if _, err := h.store.SaveMessageIfNew(request.Context(), inboundMessage, h.messageTTL); err != nil {
+	outcome, err := h.store.SaveMessageIfNew(request.Context(), inboundMessage, h.messageTTL)
+	if err != nil {
 		http.Error(response, "failed to store message", http.StatusInternalServerError)
 		return
 	}
+	if outcome == mailbox.SaveOutcomeAliasMissing {
+		h.logger.Warn("mail dropped: no such alias", "recipient", recipient, "sender_domain", senderDomain(payload.Sender))
+	}
 
 	response.WriteHeader(http.StatusOK)
+}
+
+func senderDomain(sender string) string {
+	return strings.ToLower(sender[strings.LastIndex(sender, "@")+1:])
 }
 
 func (h *CloudflareHandler) isSignatureValid(timestamp string, signature string, body []byte) bool {

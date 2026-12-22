@@ -58,7 +58,7 @@ func TestSaveMessageRejectsUnknownAlias(t *testing.T) {
 	client := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
 	store := New(client)
 
-	saved, err := store.SaveMessageIfNew(context.Background(), mailbox.Message{
+	outcome, err := store.SaveMessageIfNew(context.Background(), mailbox.Message{
 		ID:           "message-1",
 		AliasAddress: "missing@verify.example.com",
 	}, 15*time.Minute)
@@ -66,8 +66,8 @@ func TestSaveMessageRejectsUnknownAlias(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save message: %v", err)
 	}
-	if saved {
-		t.Fatal("expected message for unknown alias to be rejected")
+	if outcome != mailbox.SaveOutcomeAliasMissing {
+		t.Fatalf("expected message for unknown alias to be rejected, got outcome %d", outcome)
 	}
 }
 
@@ -93,16 +93,16 @@ func TestSaveMessageStoresOnlyFirstDelivery(t *testing.T) {
 		ReceivedAt:       time.Date(2026, time.November, 17, 17, 45, 0, 0, time.UTC),
 	}
 
-	firstSaved, err := store.SaveMessageIfNew(ctx, message, 15*time.Minute)
+	firstOutcome, err := store.SaveMessageIfNew(ctx, message, 15*time.Minute)
 	if err != nil {
 		t.Fatalf("save first message: %v", err)
 	}
-	secondSaved, err := store.SaveMessageIfNew(ctx, message, 15*time.Minute)
+	secondOutcome, err := store.SaveMessageIfNew(ctx, message, 15*time.Minute)
 	if err != nil {
 		t.Fatalf("save duplicate message: %v", err)
 	}
-	if !firstSaved || secondSaved {
-		t.Fatalf("expected first save true and duplicate false, got %t and %t", firstSaved, secondSaved)
+	if firstOutcome != mailbox.SaveOutcomeSaved || secondOutcome != mailbox.SaveOutcomeDuplicate {
+		t.Fatalf("expected first save then duplicate, got outcomes %d and %d", firstOutcome, secondOutcome)
 	}
 
 	latest, found, err := store.LatestMessage(ctx, address)

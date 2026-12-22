@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +96,55 @@ func TestCloudflareHandlerIgnoresReplayedSignature(t *testing.T) {
 	if !found || stored.Subject != "First" {
 		t.Fatalf("expected first delivery to remain, got %#v", stored)
 	}
+}
+
+func TestCloudflareHandlerLogsMailWithoutAlias(t *testing.T) {
+	t.Parallel()
+
+	logs := deliver(t, CloudflarePayload{
+		MessageID: "message-1",
+		Recipient: "expired@kimandev.site",
+		Sender:    "Private.Person@Example.com",
+		Subject:   "Secret subject",
+		PlainBody: "Your verification code is 847291.",
+	})
+
+	if !strings.Contains(logs, "recipient=expired@kimandev.site") || !strings.Contains(logs, "sender_domain=example.com") {
+		t.Fatalf("expected the dropped mail in the logs, got %q", logs)
+	}
+	for _, private := range []string{"Private.Person", "private.person", "Secret subject", "847291"} {
+		if strings.Contains(logs, private) {
+			t.Fatalf("expected logs without %q, got %q", private, logs)
+		}
+	}
+}
+
+func TestCloudflareHandlerDoesNotLogStoredOrDuplicateMail(t *testing.T) {
+	t.Parallel()
+
+	first := CloudflarePayload{MessageID: "message-1", Recipient: "test1@kimandev.site", Subject: "First"}
+	duplicate := CloudflarePayload{MessageID: "message-1", Recipient: "test1@kimandev.site", Subject: "Resent"}
+
+	if logs := deliver(t, first, duplicate); logs != "" {
+		t.Fatalf("expected no logs, got %q", logs)
+	}
+}
+
+func deliver(t *testing.T, payloads ...CloudflarePayload) string {
+	t.Helper()
+
+	handler, _, _, now := newCloudflareHandlerTest(t)
+	var logs bytes.Buffer
+	handler.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	for _, payload := range payloads {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, signedCloudflareRequest(t, now, payload))
+		if response.Code != http.StatusOK {
+			t.Fatalf("expected status 200, got %d", response.Code)
+		}
+	}
+
+	return logs.String()
 }
 
 func newCloudflareHandlerTest(t *testing.T) (*CloudflareHandler, *redisstore.Store, string, time.Time) {
