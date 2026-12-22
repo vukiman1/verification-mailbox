@@ -1,0 +1,6 @@
+creation_rules:
+  - path_regex: (^|/)prod\.enc\.env$
+    age: >-
+      age14r4qfyfx5jegdknjz6algg5k4te8pc7eksz5kywuwgek8pmarehs2s6v9r,
+      age1e6dee46u22pat6dnty50nk8w3gnp4hkju39ea349xuu0g0242gcs593cur
+    unencrypted_regex: ^MAIL_DOMAIN$

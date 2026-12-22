@@ -1,0 +1,48 @@
+services:
+  verification-mailbox:
+    image: ${RELEASE_IMAGE:?}
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAIL_DOMAIN: ${MAIL_DOMAIN:?}
+      API_TOKEN: ${API_TOKEN:?}
+      CLOUDFLARE_WEBHOOK_SECRET: ${CLOUDFLARE_WEBHOOK_SECRET:?}
+      DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:?}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?}
+      DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?}
+      DASHBOARD_CSRF_TOKEN: ${DASHBOARD_CSRF_TOKEN:?}
+      REDIS_ADDRESS: redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - default
+      - tunnel
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  tunnel:
+    external: true
+
+volumes:
+  redis-data:
