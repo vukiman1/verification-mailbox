@@ -445,10 +445,7 @@ const dashboardTemplate = `{{define "icon-mail"}}<svg class="icon" viewBox="0 0 
       <a href="{{.AliasesHref}}"{{if .IsAliases}} aria-current="page"{{end}}>{{template "icon-alias"}}Aliases</a>
       <a href="{{.MailHref}}"{{if .IsMail}} aria-current="page"{{end}}>{{template "icon-inbox"}}All mail</a>
     </nav>
-    <form class="logout" method="post" action="/logout">
-      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-      <button class="button ghost small" type="submit">Sign out</button>
-    </form>
+    <div class="logout"><a class="button ghost small" href="/cdn-cgi/access/logout">Sign out</a></div>
   </aside>
 
   <main class="main">

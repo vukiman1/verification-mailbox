@@ -7,13 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"verification-mailbox/internal/mailbox"
 )
 
-const maxJSONBodyBytes = 64 << 10
+const (
+	maxJSONBodyBytes  = 64 << 10
+	accessTokenHeader = "Cf-Access-Jwt-Assertion"
+)
 
 type MailboxService interface {
 	CreateAlias(ctx context.Context, label string) (mailbox.Alias, error)
@@ -31,44 +35,39 @@ type EmailHealthChecker interface {
 	Check(ctx context.Context, address string) (string, error)
 }
 
+type AccessVerifier interface {
+	Verify(ctx context.Context, token string) error
+}
+
 type Handler struct {
-	apiToken          string
-	dashboardUsername string
-	dashboardPassword string
-	sessions          *sessionManager
-	csrfToken         string
-	healthChecker     EmailHealthChecker
-	service           MailboxService
-	webhook           http.Handler
+	apiToken       string
+	accessVerifier AccessVerifier
+	csrfToken      string
+	healthChecker  EmailHealthChecker
+	service        MailboxService
+	webhook        http.Handler
 }
 
 func NewHandler(
 	apiToken string,
-	dashboardUsername string,
-	dashboardPassword string,
-	dashboardSessionSecret string,
+	accessVerifier AccessVerifier,
 	csrfToken string,
 	healthChecker EmailHealthChecker,
 	service MailboxService,
 	webhook http.Handler,
 ) http.Handler {
 	handler := &Handler{
-		apiToken:          apiToken,
-		dashboardUsername: dashboardUsername,
-		dashboardPassword: dashboardPassword,
-		sessions:          newSessionManager(dashboardSessionSecret),
-		csrfToken:         csrfToken,
-		healthChecker:     healthChecker,
-		service:           service,
-		webhook:           webhook,
+		apiToken:       apiToken,
+		accessVerifier: accessVerifier,
+		csrfToken:      csrfToken,
+		healthChecker:  healthChecker,
+		service:        service,
+		webhook:        webhook,
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handler.health)
 	mux.Handle("POST /webhooks/cloudflare/inbound", webhook)
-	mux.HandleFunc("GET /login", handler.showLogin)
-	mux.HandleFunc("POST /login", handler.login)
-	mux.Handle("POST /logout", handler.requireDashboardAuth(http.HandlerFunc(handler.logout)))
 	mux.Handle("GET /dashboard", handler.requireDashboardAuth(http.HandlerFunc(handler.dashboard)))
 	mux.Handle("POST /dashboard/aliases", handler.requireDashboardAuth(http.HandlerFunc(handler.createDashboardAlias)))
 	mux.Handle("POST /dashboard/aliases/batch", handler.requireDashboardAuth(http.HandlerFunc(handler.createDashboardAliasBatch)))
@@ -213,8 +212,9 @@ func (h *Handler) requireAPIToken(next http.Handler) http.Handler {
 
 func (h *Handler) requireDashboardAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		if !h.hasValidSession(request) {
-			http.Redirect(response, request, "/login", http.StatusSeeOther)
+		if err := h.accessVerifier.Verify(request.Context(), request.Header.Get(accessTokenHeader)); err != nil {
+			slog.Warn("dashboard request rejected", "error", err)
+			http.Error(response, "forbidden", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(response, request)

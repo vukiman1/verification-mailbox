@@ -23,9 +23,8 @@ type Config struct {
 	MailDomain              string
 	APIToken                string
 	CloudflareWebhookSecret string
-	DashboardUsername       string
-	DashboardPassword       string
-	DashboardSessionSecret  string
+	AccessTeamDomain        string
+	AccessAudience          string
 	DashboardCSRFToken      string
 	AliasTTL                time.Duration
 	WebhookMaxAge           time.Duration
@@ -49,8 +48,6 @@ func Load(getenv func(string) string) (Config, error) {
 	requiredSecrets := []string{
 		"API_TOKEN",
 		"CLOUDFLARE_WEBHOOK_SECRET",
-		"DASHBOARD_PASSWORD",
-		"DASHBOARD_SESSION_SECRET",
 		"DASHBOARD_CSRF_TOKEN",
 	}
 	for _, field := range requiredSecrets {
@@ -59,9 +56,13 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
-	dashboardUsername := strings.TrimSpace(getenv("DASHBOARD_USERNAME"))
-	if dashboardUsername == "" {
-		return Config{}, &Error{Field: "DASHBOARD_USERNAME", Message: "is required"}
+	accessTeamDomain := strings.ToLower(strings.TrimSpace(getenv("ACCESS_TEAM_DOMAIN")))
+	if !domainPattern.MatchString(accessTeamDomain) {
+		return Config{}, &Error{Field: "ACCESS_TEAM_DOMAIN", Message: "must be a valid domain"}
+	}
+	accessAudience := strings.TrimSpace(getenv("ACCESS_AUDIENCE"))
+	if accessAudience == "" {
+		return Config{}, &Error{Field: "ACCESS_AUDIENCE", Message: "is required"}
 	}
 
 	aliasTTL, err := durationValue(getenv("ALIAS_TTL"), defaultAliasTTL)
@@ -79,9 +80,8 @@ func Load(getenv func(string) string) (Config, error) {
 		MailDomain:              mailDomain,
 		APIToken:                getenv("API_TOKEN"),
 		CloudflareWebhookSecret: getenv("CLOUDFLARE_WEBHOOK_SECRET"),
-		DashboardUsername:       dashboardUsername,
-		DashboardPassword:       getenv("DASHBOARD_PASSWORD"),
-		DashboardSessionSecret:  getenv("DASHBOARD_SESSION_SECRET"),
+		AccessTeamDomain:        accessTeamDomain,
+		AccessAudience:          accessAudience,
 		DashboardCSRFToken:      getenv("DASHBOARD_CSRF_TOKEN"),
 		AliasTTL:                aliasTTL,
 		WebhookMaxAge:           webhookMaxAge,

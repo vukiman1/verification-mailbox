@@ -12,6 +12,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"verification-mailbox/internal/access"
 	"verification-mailbox/internal/config"
 	"verification-mailbox/internal/inbound"
 	"verification-mailbox/internal/mailbox"
@@ -67,9 +68,7 @@ func run() error {
 	)
 	handler := web.NewHandler(
 		settings.APIToken,
-		settings.DashboardUsername,
-		settings.DashboardPassword,
-		settings.DashboardSessionSecret,
+		access.NewVerifier(context.Background(), "https://"+settings.AccessTeamDomain, settings.AccessAudience),
 		settings.DashboardCSRFToken,
 		healthChecker,
 		mailboxService,

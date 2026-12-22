@@ -13,9 +13,8 @@ func TestLoadUsesValidatedEnvironmentAndDefaults(t *testing.T) {
 		"MAIL_DOMAIN":               "verify.example.com",
 		"API_TOKEN":                 "api-token-long-enough",
 		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
-		"DASHBOARD_USERNAME":        "admin",
-		"DASHBOARD_PASSWORD":        "dashboard-password-long-enough",
-		"DASHBOARD_SESSION_SECRET":  "session-secret-long-enough",
+		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
+		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
 	}
 
@@ -55,9 +54,8 @@ func TestLoadRejectsShortSecrets(t *testing.T) {
 		"MAIL_DOMAIN":               "verify.example.com",
 		"API_TOKEN":                 "api-token-long-enough",
 		"CLOUDFLARE_WEBHOOK_SECRET": "short",
-		"DASHBOARD_USERNAME":        "admin",
-		"DASHBOARD_PASSWORD":        "dashboard-password-long-enough",
-		"DASHBOARD_SESSION_SECRET":  "session-secret-long-enough",
+		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
+		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
 	}
 
@@ -76,9 +74,8 @@ func TestLoadRejectsInvalidDuration(t *testing.T) {
 		"MAIL_DOMAIN":               "verify.example.com",
 		"API_TOKEN":                 "api-token-long-enough",
 		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
-		"DASHBOARD_USERNAME":        "admin",
-		"DASHBOARD_PASSWORD":        "dashboard-password-long-enough",
-		"DASHBOARD_SESSION_SECRET":  "session-secret-long-enough",
+		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
+		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
 		"ALIAS_TTL":                 "tomorrow",
 	}
@@ -91,22 +88,40 @@ func TestLoadRejectsInvalidDuration(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsMissingDashboardSessionSecret(t *testing.T) {
+func TestLoadRejectsMissingAccessAudience(t *testing.T) {
 	t.Parallel()
 
 	values := map[string]string{
 		"MAIL_DOMAIN":               "verify.example.com",
 		"API_TOKEN":                 "api-token-long-enough",
 		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
-		"DASHBOARD_USERNAME":        "admin",
-		"DASHBOARD_PASSWORD":        "dashboard-password-long-enough",
+		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
 	}
 
 	_, err := Load(func(key string) string { return values[key] })
 
 	var configError *Error
-	if !errors.As(err, &configError) || configError.Field != "DASHBOARD_SESSION_SECRET" {
-		t.Fatalf("expected DASHBOARD_SESSION_SECRET config Error, got %v", err)
+	if !errors.As(err, &configError) || configError.Field != "ACCESS_AUDIENCE" {
+		t.Fatalf("expected ACCESS_AUDIENCE config Error, got %v", err)
+	}
+}
+
+func TestLoadRejectsMissingAccessTeamDomain(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{
+		"MAIL_DOMAIN":               "verify.example.com",
+		"API_TOKEN":                 "api-token-long-enough",
+		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
+		"ACCESS_AUDIENCE":           "audience-tag",
+		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+	}
+
+	_, err := Load(func(key string) string { return values[key] })
+
+	var configError *Error
+	if !errors.As(err, &configError) || configError.Field != "ACCESS_TEAM_DOMAIN" {
+		t.Fatalf("expected ACCESS_TEAM_DOMAIN config Error, got %v", err)
 	}
 }

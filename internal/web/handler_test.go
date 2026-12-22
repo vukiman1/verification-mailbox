@@ -19,85 +19,32 @@ import (
 	"verification-mailbox/internal/redisstore"
 )
 
-func TestDashboardRedirectsUnauthenticatedUserToLogin(t *testing.T) {
+const validAccessToken = "valid-token"
+
+func TestDashboardRejectsRequestsWithoutValidAccessToken(t *testing.T) {
 	t.Parallel()
 
 	handler, _ := newWebHandlerTest(t)
-	request := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/login" {
-		t.Fatalf("expected redirect to login, got status %d and location %q", response.Code, response.Header().Get("Location"))
+	routes := map[string]string{
+		"/dashboard":                     http.MethodGet,
+		"/dashboard/aliases":             http.MethodPost,
+		"/dashboard/aliases/batch":       http.MethodPost,
+		"/dashboard/aliases/delete":      http.MethodPost,
+		"/dashboard/aliases/test":        http.MethodPost,
+		"/dashboard/aliases/test/status": http.MethodGet,
 	}
-}
+	for path, method := range routes {
+		for _, token := range []string{"", "forged-token"} {
+			request := httptest.NewRequest(method, path, nil)
+			request.Header.Set(accessTokenHeader, token)
+			response := httptest.NewRecorder()
 
-func TestLoginPageShowsCredentialForm(t *testing.T) {
-	t.Parallel()
+			handler.ServeHTTP(response, request)
 
-	handler, _ := newWebHandlerTest(t)
-	request := httptest.NewRequest(http.MethodGet, "/login", nil)
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `name="username"`) || !strings.Contains(response.Body.String(), `name="password"`) {
-		t.Fatalf("expected login form, got status %d and body %q", response.Code, response.Body.String())
-	}
-}
-
-func TestLoginCreatesSessionThatGrantsDashboardAccess(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newWebHandlerTest(t)
-	cookie := loginDashboard(t, handler)
-	request := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
-	request.AddCookie(cookie)
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("expected dashboard status 200, got %d", response.Code)
-	}
-	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
-		t.Fatalf("expected hardened session cookie, got %#v", cookie)
-	}
-}
-
-func TestLoginRejectsInvalidCredentialsWithoutCreatingSession(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newWebHandlerTest(t)
-	form := url.Values{"username": {"admin"}, "password": {"wrong-password"}}
-	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusUnauthorized || len(response.Result().Cookies()) != 0 {
-		t.Fatalf("expected rejected login without cookie, got status %d", response.Code)
-	}
-}
-
-func TestLogoutClearsSession(t *testing.T) {
-	t.Parallel()
-
-	handler, _ := newWebHandlerTest(t)
-	cookie := loginDashboard(t, handler)
-	form := url.Values{"csrf_token": {"csrf-token"}}
-	request := httptest.NewRequest(http.MethodPost, "/logout", strings.NewReader(form.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(cookie)
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	cookies := response.Result().Cookies()
-	if response.Code != http.StatusSeeOther || len(cookies) != 1 || cookies[0].MaxAge != -1 {
-		t.Fatalf("expected logout to clear cookie, got status %d and cookies %#v", response.Code, cookies)
+			if response.Code != http.StatusForbidden {
+				t.Fatalf("%s %s with token %q: expected status 403, got %d", method, path, token, response.Code)
+			}
+		}
 	}
 }
 
@@ -111,7 +58,7 @@ func TestCloudflareWebhookRouteIsPublic(t *testing.T) {
 	webhook := http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.WriteHeader(http.StatusAccepted)
 	})
-	handler := NewHandler("api-token", "admin", "dashboard-password", "session-secret-long-enough", "csrf-token", &recordingHealthChecker{}, service, webhook)
+	handler := NewHandler("api-token", stubAccessVerifier{}, "csrf-token", &recordingHealthChecker{}, service, webhook)
 	request := httptest.NewRequest(http.MethodPost, "/webhooks/cloudflare/inbound", nil)
 	response := httptest.NewRecorder()
 
@@ -147,7 +94,7 @@ func TestDashboardShowsAliasesAndLatestCode(t *testing.T) {
 		t.Fatalf("save message: %v", err)
 	}
 	request := httptest.NewRequest(http.MethodGet, "/dashboard?alias="+url.QueryEscape(address), nil)
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -156,7 +103,7 @@ func TestDashboardShowsAliasesAndLatestCode(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", response.Code)
 	}
 	body := response.Body.String()
-	if !strings.Contains(body, address) || !strings.Contains(body, "847291") || !strings.Contains(body, `action="/logout"`) || !strings.Contains(body, `action="/dashboard/aliases/test"`) {
+	if !strings.Contains(body, address) || !strings.Contains(body, "847291") || !strings.Contains(body, `href="/cdn-cgi/access/logout"`) || !strings.Contains(body, `action="/dashboard/aliases/test"`) {
 		t.Fatalf("expected dashboard to show alias and code, got %q", body)
 	}
 }
@@ -172,7 +119,7 @@ func TestDashboardSendsTestEmailForAlias(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases/test", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -196,7 +143,7 @@ func TestDashboardShowsRateLimitStatusForRepeatedTest(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases/test", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -211,7 +158,7 @@ func TestDashboardRendersTestEmailFailureNotice(t *testing.T) {
 
 	handler, _ := newWebHandlerTest(t)
 	request := httptest.NewRequest(http.MethodGet, "/dashboard?test=failed", nil)
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -228,7 +175,7 @@ func TestDashboardRejectsFormWithoutCSRFToken(t *testing.T) {
 	form := url.Values{"label": {"github"}}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -245,7 +192,7 @@ func TestDashboardCreatesAliasWithValidCSRFToken(t *testing.T) {
 	form := url.Values{"label": {"github"}, "csrf_token": {"csrf-token"}}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -273,7 +220,7 @@ func TestDashboardDeletesAliasWithValidCSRFToken(t *testing.T) {
 	form := url.Values{"address": {address}, "csrf_token": {"csrf-token"}}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -354,7 +301,7 @@ func TestDashboardCreatesNumberedAliases(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases/batch", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -409,7 +356,7 @@ func TestDashboardRejectsOversizedForm(t *testing.T) {
 	body := "label=github&csrf_token=csrf-token&padding=" + strings.Repeat("x", 64<<10)
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -424,9 +371,7 @@ func TestDashboardDoesNotExposeStorageErrors(t *testing.T) {
 
 	handler := NewHandler(
 		"api-token",
-		"admin",
-		"dashboard-password",
-		"session-secret-long-enough",
+		stubAccessVerifier{},
 		"csrf-token",
 		&recordingHealthChecker{},
 		&failingMailboxService{},
@@ -435,7 +380,7 @@ func TestDashboardDoesNotExposeStorageErrors(t *testing.T) {
 	form := url.Values{"label": {"github"}, "csrf_token": {"csrf-token"}}
 	request := httptest.NewRequest(http.MethodPost, "/dashboard/aliases", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(loginDashboard(t, handler))
+	request.Header.Set(accessTokenHeader, validAccessToken)
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -465,9 +410,7 @@ func newWebHandlerWithHealthCheckerTest(t *testing.T, checker EmailHealthChecker
 
 	return NewHandler(
 		"api-token",
-		"admin",
-		"dashboard-password",
-		"session-secret-long-enough",
+		stubAccessVerifier{},
 		"csrf-token",
 		checker,
 		service,
@@ -485,23 +428,14 @@ func (c *recordingHealthChecker) Check(_ context.Context, address string) (strin
 	return "593184", c.err
 }
 
-func loginDashboard(t *testing.T, handler http.Handler) *http.Cookie {
-	t.Helper()
+type stubAccessVerifier struct{}
 
-	form := url.Values{"username": {"admin"}, "password": {"dashboard-password"}}
-	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusSeeOther {
-		t.Fatalf("login: expected status 303, got %d: %s", response.Code, response.Body.String())
-	}
-	cookies := response.Result().Cookies()
-	if len(cookies) != 1 {
-		t.Fatalf("login: expected one session cookie, got %#v", cookies)
+func (stubAccessVerifier) Verify(_ context.Context, token string) error {
+	if token != validAccessToken {
+		return errors.New("invalid token")
 	}
 
-	return cookies[0]
+	return nil
 }
 
 type failingMailboxService struct{}
