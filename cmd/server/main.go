@@ -57,7 +57,11 @@ func run() error {
 		settings.MailDomain,
 		testEmailCooldown,
 		store,
-		mailhealth.NewSMTPSender(settings.MailDomain),
+		mailhealth.NewSMTPSender(settings.MailDomain, mailhealth.SMTPRelay{
+			Address:  settings.SMTPAddress,
+			Username: settings.SMTPUsername,
+			Password: settings.SMTPPassword,
+		}),
 	)
 	cloudflareHandler := inbound.NewCloudflareHandler(
 		settings.MailDomain,

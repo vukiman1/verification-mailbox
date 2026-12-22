@@ -16,6 +16,8 @@ func TestLoadUsesValidatedEnvironmentAndDefaults(t *testing.T) {
 		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
 		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+		"SMTP_USERNAME":             "server@example.com",
+		"SMTP_PASSWORD":             "app-password-long-enough",
 	}
 
 	loaded, err := Load(func(key string) string { return values[key] })
@@ -57,6 +59,8 @@ func TestLoadRejectsShortSecrets(t *testing.T) {
 		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
 		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+		"SMTP_USERNAME":             "server@example.com",
+		"SMTP_PASSWORD":             "app-password-long-enough",
 	}
 
 	_, err := Load(func(key string) string { return values[key] })
@@ -77,6 +81,8 @@ func TestLoadRejectsInvalidDuration(t *testing.T) {
 		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
 		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+		"SMTP_USERNAME":             "server@example.com",
+		"SMTP_PASSWORD":             "app-password-long-enough",
 		"ALIAS_TTL":                 "tomorrow",
 	}
 
@@ -97,6 +103,8 @@ func TestLoadRejectsMissingAccessAudience(t *testing.T) {
 		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
 		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+		"SMTP_USERNAME":             "server@example.com",
+		"SMTP_PASSWORD":             "app-password-long-enough",
 	}
 
 	_, err := Load(func(key string) string { return values[key] })
@@ -116,6 +124,8 @@ func TestLoadRejectsMissingAccessTeamDomain(t *testing.T) {
 		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
 		"ACCESS_AUDIENCE":           "audience-tag",
 		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+		"SMTP_USERNAME":             "server@example.com",
+		"SMTP_PASSWORD":             "app-password-long-enough",
 	}
 
 	_, err := Load(func(key string) string { return values[key] })
@@ -123,5 +133,26 @@ func TestLoadRejectsMissingAccessTeamDomain(t *testing.T) {
 	var configError *Error
 	if !errors.As(err, &configError) || configError.Field != "ACCESS_TEAM_DOMAIN" {
 		t.Fatalf("expected ACCESS_TEAM_DOMAIN config Error, got %v", err)
+	}
+}
+
+func TestLoadRejectsMissingSMTPUsername(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{
+		"MAIL_DOMAIN":               "verify.example.com",
+		"API_TOKEN":                 "api-token-long-enough",
+		"CLOUDFLARE_WEBHOOK_SECRET": "cloudflare-secret-long-enough",
+		"ACCESS_TEAM_DOMAIN":        "team.cloudflareaccess.com",
+		"ACCESS_AUDIENCE":           "audience-tag",
+		"DASHBOARD_CSRF_TOKEN":      "csrf-token-long-enough",
+		"SMTP_PASSWORD":             "app-password-long-enough",
+	}
+
+	_, err := Load(func(key string) string { return values[key] })
+
+	var configError *Error
+	if !errors.As(err, &configError) || configError.Field != "SMTP_USERNAME" {
+		t.Fatalf("expected SMTP_USERNAME config Error, got %v", err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 const (
 	defaultListenAddress = ":8080"
 	defaultRedisAddress  = "redis:6379"
+	defaultSMTPAddress   = "smtp.gmail.com:587"
 	defaultAliasTTL      = 7 * 24 * time.Hour
 	defaultWebhookMaxAge = 5 * time.Minute
 	minimumSecretLength  = 16
@@ -26,6 +27,9 @@ type Config struct {
 	AccessTeamDomain        string
 	AccessAudience          string
 	DashboardCSRFToken      string
+	SMTPAddress             string
+	SMTPUsername            string
+	SMTPPassword            string
 	AliasTTL                time.Duration
 	WebhookMaxAge           time.Duration
 }
@@ -49,6 +53,7 @@ func Load(getenv func(string) string) (Config, error) {
 		"API_TOKEN",
 		"CLOUDFLARE_WEBHOOK_SECRET",
 		"DASHBOARD_CSRF_TOKEN",
+		"SMTP_PASSWORD",
 	}
 	for _, field := range requiredSecrets {
 		if len(getenv(field)) < minimumSecretLength {
@@ -63,6 +68,11 @@ func Load(getenv func(string) string) (Config, error) {
 	accessAudience := strings.TrimSpace(getenv("ACCESS_AUDIENCE"))
 	if accessAudience == "" {
 		return Config{}, &Error{Field: "ACCESS_AUDIENCE", Message: "is required"}
+	}
+
+	smtpUsername := strings.TrimSpace(getenv("SMTP_USERNAME"))
+	if smtpUsername == "" {
+		return Config{}, &Error{Field: "SMTP_USERNAME", Message: "is required"}
 	}
 
 	aliasTTL, err := durationValue(getenv("ALIAS_TTL"), defaultAliasTTL)
@@ -83,6 +93,9 @@ func Load(getenv func(string) string) (Config, error) {
 		AccessTeamDomain:        accessTeamDomain,
 		AccessAudience:          accessAudience,
 		DashboardCSRFToken:      getenv("DASHBOARD_CSRF_TOKEN"),
+		SMTPAddress:             valueOrDefault(getenv("SMTP_ADDRESS"), defaultSMTPAddress),
+		SMTPUsername:            smtpUsername,
+		SMTPPassword:            getenv("SMTP_PASSWORD"),
 		AliasTTL:                aliasTTL,
 		WebhookMaxAge:           webhookMaxAge,
 	}, nil

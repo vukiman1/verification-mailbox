@@ -3,99 +3,107 @@ package mailhealth
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/smtp"
-	"sort"
 	"strings"
 	"time"
 )
 
 const (
-	smtpPort           = "25"
-	smtpConnectTimeout = 10 * time.Second
-	smtpRequestTimeout = 20 * time.Second
-	messageIDBytes     = 12
+	smtpDeliveryTimeout = 10 * time.Second
+	messageIDBytes      = 12
 )
 
-type SMTPSender struct {
-	domain string
-	from   string
+type SMTPRelay struct {
+	Address  string
+	Username string
+	Password string
 }
 
-func NewSMTPSender(domain string) *SMTPSender {
-	normalizedDomain := strings.ToLower(domain)
+type SMTPSender struct {
+	domain    string
+	relay     SMTPRelay
+	timeout   time.Duration
+	tlsConfig *tls.Config
+}
+
+func NewSMTPSender(domain string, relay SMTPRelay) *SMTPSender {
 	return &SMTPSender{
-		domain: normalizedDomain,
-		from:   "healthcheck@" + normalizedDomain,
+		domain:    strings.ToLower(domain),
+		relay:     relay,
+		timeout:   smtpDeliveryTimeout,
+		tlsConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 }
 
 func (s *SMTPSender) SendTest(ctx context.Context, recipient string, code string) error {
-	mxRecords, err := net.DefaultResolver.LookupMX(ctx, s.domain)
-	if err != nil {
-		return fmt.Errorf("resolve MX for %q: %w", s.domain, err)
-	}
-	if len(mxRecords) == 0 {
-		return fmt.Errorf("resolve MX for %q: no records found", s.domain)
-	}
-	sort.Slice(mxRecords, func(left int, right int) bool {
-		return mxRecords[left].Pref < mxRecords[right].Pref
-	})
 	messageID, err := randomMessageID()
 	if err != nil {
 		return err
 	}
-	message := buildTestMessage(s.domain, s.from, recipient, code, messageID)
-
-	var lastError error
-	for _, mxRecord := range mxRecords {
-		host := strings.TrimSuffix(mxRecord.Host, ".")
-		if err := sendSMTPMessage(ctx, host, s.from, recipient, message); err == nil {
-			return nil
-		} else {
-			lastError = err
-		}
+	message := buildTestMessage(s.domain, s.relay.Username, recipient, code, messageID)
+	if err := s.deliver(ctx, recipient, message); err != nil {
+		return fmt.Errorf("deliver through SMTP relay %q: %w", s.relay.Address, err)
 	}
 
-	return fmt.Errorf("deliver through MX for %q: %w", s.domain, lastError)
+	return nil
 }
 
-func sendSMTPMessage(ctx context.Context, host string, from string, recipient string, message []byte) error {
-	dialer := net.Dialer{Timeout: smtpConnectTimeout}
-	connection, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, smtpPort))
+func (s *SMTPSender) deliver(ctx context.Context, recipient string, message []byte) error {
+	host, _, err := net.SplitHostPort(s.relay.Address)
 	if err != nil {
-		return fmt.Errorf("connect to SMTP host %q: %w", host, err)
+		return fmt.Errorf("parse address: %w", err)
+	}
+	deadline := time.Now().Add(s.timeout)
+	dialer := net.Dialer{Deadline: deadline}
+	connection, err := dialer.DialContext(ctx, "tcp", s.relay.Address)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
 	}
 	defer connection.Close()
-	if err := connection.SetDeadline(time.Now().Add(smtpRequestTimeout)); err != nil {
-		return fmt.Errorf("set SMTP deadline for %q: %w", host, err)
+	if err := connection.SetDeadline(deadline); err != nil {
+		return fmt.Errorf("set deadline: %w", err)
 	}
 	client, err := smtp.NewClient(connection, host)
 	if err != nil {
-		return fmt.Errorf("open SMTP session with %q: %w", host, err)
+		return fmt.Errorf("open session: %w", err)
 	}
 	defer client.Close()
+	tlsConfig := s.tlsConfig.Clone()
+	tlsConfig.ServerName = host
+	if err := client.StartTLS(tlsConfig); err != nil {
+		return fmt.Errorf("start TLS: %w", err)
+	}
+	if err := client.Auth(smtp.PlainAuth("", s.relay.Username, s.relay.Password, host)); err != nil {
+		return fmt.Errorf("sign in: %w", err)
+	}
+
+	return submitMessage(client, s.relay.Username, recipient, message)
+}
+
+func submitMessage(client *smtp.Client, from string, recipient string, message []byte) error {
 	if err := client.Mail(from); err != nil {
-		return fmt.Errorf("set SMTP sender for %q: %w", host, err)
+		return fmt.Errorf("set sender: %w", err)
 	}
 	if err := client.Rcpt(recipient); err != nil {
-		return fmt.Errorf("set SMTP recipient for %q: %w", host, err)
+		return fmt.Errorf("set recipient: %w", err)
 	}
 	writer, err := client.Data()
 	if err != nil {
-		return fmt.Errorf("open SMTP message for %q: %w", host, err)
+		return fmt.Errorf("open message: %w", err)
 	}
 	if _, err := writer.Write(message); err != nil {
 		_ = writer.Close()
-		return fmt.Errorf("write SMTP message for %q: %w", host, err)
+		return fmt.Errorf("write message: %w", err)
 	}
 	if err := writer.Close(); err != nil {
-		return fmt.Errorf("finish SMTP message for %q: %w", host, err)
+		return fmt.Errorf("finish message: %w", err)
 	}
 	if err := client.Quit(); err != nil {
-		return fmt.Errorf("close SMTP session with %q: %w", host, err)
+		return fmt.Errorf("close session: %w", err)
 	}
 
 	return nil
