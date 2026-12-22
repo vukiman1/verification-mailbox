@@ -146,7 +146,7 @@ func TestDashboardShowsAliasesAndLatestCode(t *testing.T) {
 	}, 15*time.Minute); err != nil {
 		t.Fatalf("save message: %v", err)
 	}
-	request := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
+	request := httptest.NewRequest(http.MethodGet, "/dashboard?alias="+url.QueryEscape(address), nil)
 	request.AddCookie(loginDashboard(t, handler))
 	response := httptest.NewRecorder()
 
@@ -177,8 +177,8 @@ func TestDashboardSendsTestEmailForAlias(t *testing.T) {
 
 	handler.ServeHTTP(response, request)
 
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/dashboard?test=sent" {
-		t.Fatalf("expected sent redirect, got status %d and location %q", response.Code, response.Header().Get("Location"))
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("expected status 202, got %d: %s", response.Code, response.Body.String())
 	}
 	if checker.address != "test1@verify.example.com" {
 		t.Fatalf("expected checker address, got %q", checker.address)
@@ -201,8 +201,8 @@ func TestDashboardShowsRateLimitStatusForRepeatedTest(t *testing.T) {
 
 	handler.ServeHTTP(response, request)
 
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/dashboard?test=limited" {
-		t.Fatalf("expected rate-limit redirect, got status %d and location %q", response.Code, response.Header().Get("Location"))
+	if response.Code != http.StatusBadGateway || !strings.Contains(response.Body.String(), `"status":"limited"`) {
+		t.Fatalf("expected limited status, got %d: %s", response.Code, response.Body.String())
 	}
 }
 
